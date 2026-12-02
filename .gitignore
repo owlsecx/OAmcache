@@ -1,0 +1,6 @@
+/OAmcache
+*.exe
+*.test
+*.out
+dist/
+build/
