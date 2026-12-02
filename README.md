@@ -1,62 +1,149 @@
-# 🦉 OAmcache
+<h1 align="center">🦉 OAmcache</h1>
+
+<p align="center"><b>Amcache Forensics & Registry Hive Parser</b><br/>
+execution evidence · timeline · IOCs · drivers · hive explorer</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0c10?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Category-Security-blue?style=flat-square"/>
-  <img src="https://img.shields.io/badge/License-Proprietary-orange?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Part%20of-OwlSec%20Toolkit-7b5ea7?style=flat-square"/>
-  <img src="https://img.shields.io/badge/Version-1.0-cyan?style=flat-square"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
-> **OAmcache** — part of the OwlSec Toolkit.
+<p align="center">
+  <a href="https://github.com/owlsecx/OAmcache/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://owlsec.org"><b>owlsec.org</b></a>
+</p>
 
 ---
 
-> ⚠️ **AUTHORISED USE ONLY** — Use only on systems you own or have explicit written permission to test. Unauthorised use is illegal.
+> ⚠️ **AUTHORISED USE ONLY** — Examine only Amcache / registry hives from systems you are authorised to analyse. Unauthorised use is illegal.
 
 ---
 
 ## 📌 Overview
 
-OAmcache analyzes the Windows Amcache.hve registry hive, which records evidence of programs that ran or were installed. It includes its own REGF hive parser and extracts files with SHA-1 hashes, installed applications, drivers and shortcuts from Windows 7 to 11. A triage engine flags suspicious entries and maps them to MITRE ATT&CK.
+> 🔓 **OAmcache is fully open source.** The complete source code is published in
+> this repository under the GNU GPL-3.0. Nothing is hidden: read it, build it, audit it.
+
+OAmcache is an offline Amcache and registry-hive forensics tool written in Go. It reads Amcache.hve (and other REGF hives), builds execution timelines, searches names/paths/hashes, matches IOC lists, lists apps and drivers with signing status, and can explore any key — then export txt/json/md/csv/SARIF. One static binary, standard library only.
+
+---
+
+## 💭 Why I built this
+
+Amcache is gold for execution evidence, but parsing it mid-IR meant juggling scripts and GUI tools. I wanted one offline binary that timelines the hive, matches IOC hashes, and still works as a general hive explorer when the case takes a turn. That is OAmcache.
+
+— Khaled.s.Haddad
 
 ---
 
 ## ✨ Features
 
-- Native Windows registry (REGF) parser with checksum validation, big-data values and ASCII/UTF-16 names
-- Amcache extraction for Windows 10/11 and the legacy 7/8 layout: files with SHA-1, path, publisher, version and link date; apps; drivers; shortcuts
-- Triage: masquerading system binaries, renamed tools, offensive and remote-access tools, temp/download paths, double extensions, BYOVD drivers, future link dates
-- Timeline with date and keyword filters, search, SHA-1 export and IOC hash matching
-- Generic Hive Explorer for any hive (NTUSER, SYSTEM and others) and a demo hive generator
-- Reports in TXT / JSON / Markdown / CSV / SARIF
+- **Amcache.hve parsing** — execution evidence with SHA-1 hashes
+- **Timeline / search / IOC match** against your hash lists
+- **Apps & drivers** with signing status
+- **Hive explorer** for any REGF key path
+- **Demo hive generator** for training
+- txt / json / md / csv / SARIF export
+- Interactive menu — standard library only, fully offline
 
 ---
 
 ## ⚙️ Requirements
 
 - **Linux**
-- **No Python installation needed** — runs as a standalone executable
+- From source: Go 1.22 or newer (standard library only)
+
+---
+
+## 📥 Install / Download
+
+**Prebuilt Linux x86-64 binary** — download `OAmcache` from the
+[v1.0 release](https://github.com/owlsecx/OAmcache/releases/tag/v1.0):
+
+```bash
+chmod +x OAmcache
+./OAmcache
+```
+
+**From source:**
+
+```bash
+git clone https://github.com/owlsecx/OAmcache.git
+cd OAmcache
+go build -o OAmcache .
+./OAmcache
+```
 
 ---
 
 ## 🚀 Usage
 
 ```bash
-./OAmcache                                   # interactive menu
-./OAmcache --file Amcache.hve
-./OAmcache --file Amcache.hve --timeline --from 2026-01-01
-./OAmcache --file Amcache.hve --ioc bad_sha1.txt
-./OAmcache --file Amcache.hve --drivers
+# full analysis of a hive
+OAmcache --file Amcache.hve
+
+# chronological events in a date range
+OAmcache --file Amcache.hve --timeline --from 2024-01-01 --to 2024-06-01
+
+# match IOC SHA-1 hashes
+OAmcache --file Amcache.hve --ioc hashes.txt --save hits.sarif
+
+# explore any registry key
+OAmcache --file SOFTWARE --key "Microsoft\\Windows\\CurrentVersion\\Run"
+
+# write a training hive
+OAmcache --demo /tmp/demo.hve
 ```
 
-Run `./OAmcache --help` for the full list of options.
+Run `OAmcache` with no flags for the interactive menu where available. `--help` lists every flag.
+
+---
+
+## 🗂️ Project layout
+
+```
+amcache.go
+config.go
+hive.go
+hivewrite.go
+main.go
+prompt.go
+report.go
+run.go
+triage.go
+tui.go
+ui.go
+util.go
+```
+
+---
+
+## 🔍 Transparency
+
+OAmcache is fully open source: the complete code is in this repository, so you can
+read exactly what it does. **No telemetry, no analytics, no licence check-in.**
+It uses only the Go standard library. Verify it yourself — read the source.
+
+Release signing, GPL compliance and vulnerability reporting:
+[**TRUST.md**](https://github.com/owlsecx/owl-os/blob/main/TRUST.md)
+
+---
+
+## 🤝 Feedback
+
+Found a bug or have an idea? Open an
+[issue](https://github.com/owlsecx/OAmcache/issues). Pull requests are welcome.
 
 ---
 
 ## 📦 Part of OwlSec Toolkit
 
-This tool is part of the **OwlSec** suite — a collection of 275+ security and privacy tools.
+OAmcache is part of the **OwlSec Toolkit**: 275+ original security and privacy
+tools, shipped in [Owl OS](https://github.com/owlsecx/owl-os).
 
 🔗 [owlsec.org](https://owlsec.org)
 
@@ -64,23 +151,6 @@ This tool is part of the **OwlSec** suite — a collection of 275+ security and 
 
 ## ©️ License
 
-Proprietary — © 2026 Owlsec LLC. All rights reserved.
+© 2026 Khaled.s.Haddad / Owlsec LLC
 
-*Tools are distributed as pre-built executables. Source code is proprietary.*
-
----
-
-## 🔍 Verification & Transparency
-
-This tool is closed-source. These files let you see exactly what is inside it,
-without the source:
-
-- [`SBOM.cdx.json`](SBOM.cdx.json) — CycloneDX inventory: SHA-256 of this
-  binary, the Go toolchain version it was built with, and every bundled
-  component with its exact version and license. Feed it to Grype, Trivy or
-  Dependency-Track to audit our dependencies for CVEs yourself.
-- [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md) — the full license text
-  of every third-party component, extracted from this binary.
-
-Release signing, GPL compliance and vulnerability reporting:
-[**TRUST.md**](https://github.com/owlsecx/owl-os/blob/main/TRUST.md)
+Released under the [GNU General Public License v3.0](LICENSE).
