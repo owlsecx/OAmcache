@@ -4,16 +4,16 @@
 execution evidence · timeline · IOCs · drivers · hive explorer</p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000" alt="Platform Linux"/>
-  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000" alt="Category OForensics"/>
-  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000" alt="License GPL-3.0-only"/>
-  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000" alt="Go 1.22+"/>
-  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000" alt="OwlSec Toolkit"/>
-  <img src="https://img.shields.io/badge/Version-1.0-0a0a0a?style=flat-square&labelColor=b30000" alt="Version 1.0"/>
+  <img src="https://img.shields.io/badge/Platform-Linux-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Category-OForensics-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/License-GPL--3.0--only-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Go-1.22%2B-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/OwlSec-Toolkit-0a0a0a?style=flat-square&labelColor=b30000"/>
+  <img src="https://img.shields.io/badge/Version-2.0.0-0a0a0a?style=flat-square&labelColor=b30000"/>
 </p>
 
 <p align="center">
-  <a href="https://github.com/owlsecx/OAmcache/releases/tag/v1.0"><b>⬇️ Download v1.0</b></a> ·
+  <a href="https://github.com/owlsecx/OAmcache/releases/tag/v2.0.0"><b>⬇️ Download v2.0.0</b></a> ·
   <a href="https://owlsec.org"><b>owlsec.org</b></a>
 </p>
 
@@ -47,8 +47,10 @@ Amcache is gold for execution evidence, but parsing it mid-IR meant juggling scr
 - **Apps & drivers** with signing status
 - **Hive explorer** for any REGF key path
 - **Demo hive generator** for training
-- txt / json / md / csv / SARIF export
+- txt / json / md / csv / SARIF / HTML export
 - Interactive menu — standard library only, fully offline
+- Damaged, cut-off or in-use hives are named as such and get no good grade
+- Saved reports hold every row with whole paths and hashes
 
 ---
 
@@ -62,7 +64,7 @@ Amcache is gold for execution evidence, but parsing it mid-IR meant juggling scr
 ## 📥 Install / Download
 
 **Prebuilt Linux x86-64 binary** — download `OAmcache` from the
-[v1.0 release](https://github.com/owlsecx/OAmcache/releases/tag/v1.0):
+[v2.0.0 release](https://github.com/owlsecx/OAmcache/releases/tag/v2.0.0):
 
 ```bash
 chmod +x OAmcache
@@ -97,6 +99,8 @@ OAmcache --file SOFTWARE --key "Microsoft\\Windows\\CurrentVersion\\Run"
 
 # write a training hive
 OAmcache --demo /tmp/demo.hve
+
+OAmcache --file Amcache.hve --save amcache.html   # one self-contained page
 ```
 
 Run `OAmcache` with no flags for the interactive menu where available. `--help` lists every flag.
@@ -109,6 +113,8 @@ Run `OAmcache` with no flags for the interactive menu where available. `--help` 
 amcache.go
 config.go
 hive.go
+html.go
+report_html.go
 hivewrite.go
 main.go
 prompt.go

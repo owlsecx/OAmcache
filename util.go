@@ -34,7 +34,8 @@ func filetime(ft uint64) time.Time {
 	if ft == 0 || ft < 116444736000000000 || ft > 2650467743990000000 {
 		return time.Time{}
 	}
-	return time.Unix(0, int64(ft-116444736000000000)*100).UTC()
+	ft -= 116444736000000000
+	return time.Unix(int64(ft/1e7), int64(ft%1e7)*100).UTC()
 }
 
 func utf16le(b []byte) string {
@@ -94,13 +95,6 @@ func winBase(p string) string {
 		return p[i+1:]
 	}
 	return p
-}
-
-func shortHash(h string) string {
-	if len(h) > 12 {
-		return h[:12] + "…"
-	}
-	return h
 }
 
 func uniq(s []string) []string {

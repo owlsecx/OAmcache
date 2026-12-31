@@ -39,6 +39,7 @@ type hive struct {
 	ChecksumOK   bool
 	Dirty        bool
 	HbinsSize    uint32
+	lost         map[uint32]bool // cells that should hold a key, a list or a value and do not
 }
 
 func openHive(data []byte) (*hive, error) {
@@ -48,7 +49,7 @@ func openHive(data []byte) (*hive, error) {
 	if string(data[:4]) != "regf" {
 		return nil, fmt.Errorf("not a registry hive (signature %q, expected \"regf\")", printable(data[:4]))
 	}
-	h := &hive{data: data}
+	h := &hive{data: data, lost: map[uint32]bool{}}
 	h.Dirty = le32(data, 4) != le32(data, 8)
 	h.LastWrite = filetime(le64(data, 12))
 	h.Major, h.Minor = le32(data, 20), le32(data, 24)
@@ -155,8 +156,11 @@ func (h *hive) listOffsets(off uint32, depth int, out *[]uint32) error {
 		}
 	case "ri":
 		for i := 0; i < n && 4+i*4+4 <= len(c); i++ {
+			if len(*out) > 5000000 {
+				return errors.New("subkey lists refer to each other")
+			}
 			if err := h.listOffsets(le32(c, 4+i*4), depth+1, out); err != nil {
-				return err
+				h.lost[le32(c, 4+i*4)] = true
 			}
 		}
 	default:
@@ -170,14 +174,17 @@ func (k *regKey) Subkeys() []*regKey {
 		return nil
 	}
 	var offs []uint32
-	if err := k.h.listOffsets(k.subList, 0, &offs); err != nil {
-		return nil
+	if err := k.h.listOffsets(k.subList, 0, &offs); err != nil || len(offs) < int(k.nSub) {
+		k.h.lost[k.subList] = true // the readable part is still used
 	}
 	out := make([]*regKey, 0, len(offs))
 	for _, o := range offs {
-		if sk, err := k.h.key(o); err == nil {
-			out = append(out, sk)
+		sk, err := k.h.key(o)
+		if err != nil {
+			k.h.lost[o] = true
+			continue
 		}
+		out = append(out, sk)
 	}
 	return out
 }
@@ -217,12 +224,14 @@ func (k *regKey) Values() []regValue {
 	}
 	list, err := k.h.cell(k.valList)
 	if err != nil {
+		k.h.lost[k.valList] = true
 		return nil
 	}
 	var out []regValue
 	for i := 0; i < int(k.nVal) && i*4+4 <= len(list); i++ {
 		vc, err := k.h.cell(le32(list, i*4))
 		if err != nil || len(vc) < 20 || string(vc[:2]) != "vk" {
+			k.h.lost[le32(list, i*4)] = true
 			continue
 		}
 		nl := int(le16(vc, 2))
@@ -245,6 +254,9 @@ func (k *regKey) Values() []regValue {
 		case dsz == 0:
 		default:
 			v.Data = k.h.valueData(doff, int(dsz))
+			if len(v.Data) < int(dsz) {
+				k.h.lost[doff] = true
+			}
 		}
 		out = append(out, v)
 	}

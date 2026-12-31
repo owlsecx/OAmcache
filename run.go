@@ -12,8 +12,20 @@ import (
 // ENGINES
 // ═══════════════════════════════════════════════════════════════
 
+// readHive refuses devices and folders before reading.
+func readHive(path string) ([]byte, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file", path)
+	}
+	return os.ReadFile(path)
+}
+
 func loadAmcache(path string) (*amData, error) {
-	data, err := os.ReadFile(path)
+	data, err := readHive(path)
 	if err != nil {
 		return nil, err
 	}
@@ -51,23 +63,25 @@ func runParse(path, iocPath string) (*Report, *amData, error) {
 	}
 	if iocs != nil {
 		r.Add("IOC hashes loaded", groupDigits(int64(len(iocs))))
+		r.Note(hashNote)
 	}
 	triage(d, r, iocs)
 	if len(r.Findings) == 0 {
-		r.AddFinding(Finding{Severity: SevInfo, Title: "No suspicious execution artifacts found", Subject: path})
+		title := "No suspicious execution artifacts found"
+		if len(d.Files)+len(d.Drivers) == 0 {
+			title, r.noGrade = "The hive lists no program and no driver: nothing could be checked", true
+		}
+		r.AddFinding(Finding{Severity: SevInfo, Title: title, Subject: path})
 	}
 	var rows [][]string
 	for _, f := range d.Files {
 		if f.IsOS && !CFG.ShowOS && len(f.Flags) == 0 {
 			continue
 		}
-		if len(rows) >= CFG.Rows {
-			break
-		}
-		rows = append(rows, []string{fmtTime(f.KeyTime), trunc(f.Name, 28), trunc(f.Path, 52), trunc(f.Publisher, 22), shortHash(f.SHA1), flagStr(f.Flags)})
+		rows = append(rows, []string{fmtTime(f.KeyTime), f.Name, f.Path, f.Publisher, f.SHA1, flagStr(f.Flags)})
 	}
-	r.SetTable([]string{"Last write", "Name", "Path", "Publisher", "SHA-1", "Flags"}, rows)
-	r.Note("Key last-write time ≈ first execution / installation time of the program (Amcache records it when the file is first seen).")
+	r.SetWide([]string{"Last write", "Name", "Path", "Publisher", "SHA-1", "Flags"}, rows, CFG.Rows, 0, 28, 52, 22, 13)
+	r.Note("Key last-write time ≈ first execution / installation time of the program (Amcache records it when the file is first seen). An entry proves that the file was there, not always that it ran.")
 	if !CFG.ShowOS {
 		r.Note("OS components are hidden unless flagged (toggle in Settings).")
 	}
@@ -102,7 +116,7 @@ func runTimeline(d *amData, path, from, to, grep string) (*Report, error) {
 	for _, dr := range d.Drivers {
 		evs = append(evs, ev{dr.KeyTime, "driver", dr.Name, dr.Path})
 	}
-	sort.Slice(evs, func(i, j int) bool { return evs[i].t.Before(evs[j].t) })
+	sort.SliceStable(evs, func(i, j int) bool { return evs[i].t.Before(evs[j].t) })
 	r := newReport("Amcache Timeline", path)
 	var rows [][]string
 	g := strings.ToLower(grep)
@@ -114,13 +128,14 @@ func runTimeline(d *amData, path, from, to, grep string) (*Report, error) {
 			continue
 		}
 		clr := map[string]string{"execute": cCyan, "install": cGreen, "driver": cMagenta}[e.kind]
-		rows = append(rows, []string{fmtTime(e.t), color(e.kind, clr), trunc(e.name, 30), trunc(e.detail, 60)})
+		rows = append(rows, []string{fmtTime(e.t), color(e.kind, clr), e.name, e.detail})
 	}
 	r.AddHL("Events", groupDigits(int64(len(rows))))
 	if len(rows) > 0 {
 		r.Add("Range", rows[0][0]+"  →  "+rows[len(rows)-1][0])
 	}
-	r.SetTable([]string{"Time", "Event", "Name", "Detail"}, rows)
+	r.SetWide([]string{"Time", "Event", "Name", "Detail"}, rows, max(CFG.Rows, 200), 0, 0, 30, 60)
+	lostNote(r, d.h)
 	r.Note("Save as CSV to load the full timeline into Timeline Explorer or a spreadsheet.")
 	return r, nil
 }
@@ -146,9 +161,12 @@ func runSearch(d *amData, path, q string) *Report {
 	}
 	r.Add("Query", q)
 	r.AddHL("Matches", groupDigits(int64(len(rows))))
-	r.SetTable([]string{"Last write", "Type", "Name", "Path", "SHA-1"}, rows)
+	r.SetLong([]string{"Last write", "Type", "Name", "Path", "SHA-1"}, rows, max(CFG.Rows, 200))
+	lostNote(r, d.h)
 	return r
 }
+
+const hashNote = "Windows hashes only the first 31,457,280 bytes: the SHA-1 of a larger file here is not the SHA-1 of the whole file."
 
 func runHashes(d *amData, path string) *Report {
 	r := newReport("SHA-1 Export", path)
@@ -159,18 +177,20 @@ func runHashes(d *amData, path string) *Report {
 		if f.SHA1 != "" && !seen[f.SHA1] && !f.IsOS {
 			seen[f.SHA1] = true
 			list = append(list, f.SHA1)
-			rows = append(rows, []string{f.SHA1, f.Name, trunc(f.Path, 60)})
+			rows = append(rows, []string{f.SHA1, f.Name, f.Path})
 		}
 	}
 	for _, dr := range d.Drivers {
 		if dr.SHA1 != "" && !seen[dr.SHA1] {
 			seen[dr.SHA1] = true
 			list = append(list, dr.SHA1)
-			rows = append(rows, []string{dr.SHA1, dr.Name, trunc(dr.Path, 60)})
+			rows = append(rows, []string{dr.SHA1, dr.Name, dr.Path})
 		}
 	}
 	r.AddHL("Unique SHA-1", groupDigits(int64(len(list))))
-	r.SetTable([]string{"SHA-1", "Name", "Path"}, rows)
+	r.SetWide([]string{"SHA-1", "Name", "Path"}, rows, max(CFG.Rows, 200), 0, 0, 60)
+	lostNote(r, d.h)
+	r.Note(hashNote)
 	r.Note("OS components are excluded. Paste the list into VirusTotal, MISP or your EDR hash search.")
 	r.Copy = strings.Join(list, "\n") + "\n"
 	return r
@@ -181,10 +201,11 @@ func runApps(d *amData, path string) *Report {
 	sort.SliceStable(d.Apps, func(i, j int) bool { return d.Apps[i].KeyTime.After(d.Apps[j].KeyTime) })
 	var rows [][]string
 	for _, a := range d.Apps {
-		rows = append(rows, []string{fmtTime(a.KeyTime), trunc(a.Name, 34), trunc(a.Version, 16), trunc(a.Publisher, 24), a.InstallDate, trunc(a.RootDir, 40)})
+		rows = append(rows, []string{fmtTime(a.KeyTime), a.Name, a.Version, a.Publisher, a.InstallDate, a.RootDir})
 	}
 	r.AddHL("Applications", groupDigits(int64(len(d.Apps))))
-	r.SetTable([]string{"Last write", "Name", "Version", "Publisher", "Install date", "Folder"}, rows)
+	r.SetWide([]string{"Last write", "Name", "Version", "Publisher", "Install date", "Folder"}, rows, max(CFG.Rows, 200), 0, 34, 16, 24, 0, 40)
+	lostNote(r, d.h)
 	return r
 }
 
@@ -198,16 +219,17 @@ func runDrivers(d *amData, path string) *Report {
 		if signed == "" {
 			signed = "?"
 		}
-		rows = append(rows, []string{fmtTime(dr.KeyTime), dr.Name, trunc(dr.Company, 24), dr.Version, signed, trunc(dr.Path, 44), flagStr(uniq(dr.Flags))})
+		rows = append(rows, []string{fmtTime(dr.KeyTime), dr.Name, dr.Company, dr.Version, signed, dr.Path, flagStr(uniq(dr.Flags))})
 	}
 	r.AddHL("Drivers", groupDigits(int64(len(d.Drivers))))
 	r.Findings = tmp.Findings
-	r.SetTable([]string{"Last write", "Driver", "Company", "Version", "Signed", "Path", "Flags"}, rows)
+	r.SetWide([]string{"Last write", "Driver", "Company", "Version", "Signed", "Path", "Flags"}, rows, max(CFG.Rows, 200), 0, 0, 24, 0, 0, 44)
+	lostNote(r, d.h)
 	return r
 }
 
 func runBrowse(path, keyPath string) (*Report, error) {
-	data, err := os.ReadFile(path)
+	data, err := readHive(path)
 	if err != nil {
 		return nil, err
 	}
@@ -232,11 +254,7 @@ func keyReport(path, keyPath string, k *regKey) *Report {
 	vals := k.Values()
 	r.Add("Subkeys / values", fmt.Sprintf("%d / %d", len(subs), len(vals)))
 	var rows [][]string
-	for i, sk := range subs {
-		if i >= CFG.Rows {
-			r.Note(fmt.Sprintf("%d more subkeys not listed.", len(subs)-CFG.Rows))
-			break
-		}
+	for _, sk := range subs {
 		rows = append(rows, []string{color("[key]", cCyan), sk.Name, "", fmtTime(sk.LastWrite)})
 	}
 	for _, v := range vals {
@@ -248,8 +266,9 @@ func keyReport(path, keyPath string, k *regKey) *Report {
 		if tn == "" {
 			tn = fmt.Sprintf("type %d", v.Type)
 		}
-		rows = append(rows, []string{color(tn, cMagenta), name, trunc(v.String(), 70), ""})
+		rows = append(rows, []string{color(tn, cMagenta), name, v.String(), ""})
 	}
-	r.SetTable([]string{"Type", "Name", "Data", "Last write"}, rows)
+	r.SetWide([]string{"Type", "Name", "Data", "Last write"}, rows, CFG.Rows, 0, 0, 70)
+	lostNote(r, k.h)
 	return r
 }

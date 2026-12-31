@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -182,6 +183,17 @@ func hiveMetrics(r *Report, d *amData) {
 	}
 	r.Add("Header checksum", chk)
 	if h.Dirty {
-		r.Add("State", color("dirty — replay the .LOG1/.LOG2 transaction logs for recent entries", cOrange))
+		r.Add("State", color("dirty — the newest entries are still in the .LOG1/.LOG2 files", cOrange))
+		r.Note("This hive was copied while in use: replay its .LOG1/.LOG2 files with a registry tool first, or the newest entries are missing here.")
+	}
+	lostNote(r, h)
+}
+
+// lostNote names damage. A report about a damaged or empty hive gets no grade.
+func lostNote(r *Report, h *hive) {
+	if n := len(h.lost); n > 0 {
+		r.Add("Damaged entries", color(strconv.Itoa(n), cRed+cBold))
+		r.Note(fmt.Sprintf("%d entries of the hive could not be read: the file is damaged or cut off, so this report is not complete.", n))
+		r.noGrade = true
 	}
 }

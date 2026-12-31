@@ -19,11 +19,11 @@ import (
 var systemBinaries = map[string][]string{
 	"svchost.exe": {`\windows\system32\`, `\windows\syswow64\`}, "lsass.exe": {`\windows\system32\`},
 	"csrss.exe": {`\windows\system32\`}, "services.exe": {`\windows\system32\`}, "winlogon.exe": {`\windows\system32\`},
-	"smss.exe": {`\windows\system32\`}, "wininit.exe": {`\windows\system32\`}, "explorer.exe": {`\windows\`},
+	"smss.exe": {`\windows\system32\`}, "wininit.exe": {`\windows\system32\`}, "explorer.exe": {`\windows\explorer.exe`, `\windows\syswow64\`},
 	"rundll32.exe": {`\windows\system32\`, `\windows\syswow64\`}, "conhost.exe": {`\windows\system32\`},
 	"taskhostw.exe": {`\windows\system32\`}, "dllhost.exe": {`\windows\system32\`, `\windows\syswow64\`},
 	"spoolsv.exe": {`\windows\system32\`}, "lsm.exe": {`\windows\system32\`}, "taskmgr.exe": {`\windows\system32\`, `\windows\syswow64\`},
-	"cmd.exe": {`\windows\system32\`, `\windows\syswow64\`}, "powershell.exe": {`\windowspowershell\v1.0\`},
+	"cmd.exe": {`\windows\system32\`, `\windows\syswow64\`}, "powershell.exe": {`\windows\system32\windowspowershell\v1.0\`, `\windows\syswow64\windowspowershell\v1.0\`},
 	"regsvr32.exe": {`\windows\system32\`, `\windows\syswow64\`}, "msiexec.exe": {`\windows\system32\`, `\windows\syswow64\`},
 	"wmiprvse.exe": {`\windows\system32\wbem\`, `\windows\syswow64\wbem\`}, "searchindexer.exe": {`\windows\system32\`},
 }
@@ -104,7 +104,16 @@ var suspiciousDirs = []struct {
 	{`\programdata\`, "ProgramData", SevLow, []string{`\programdata\microsoft\`, `\programdata\package cache\`, `\programdata\chocolatey\`}},
 	{`\windows\tasks\`, "Windows\\Tasks", SevHigh, nil},
 	{`\windows\debug\`, "Windows\\Debug", SevHigh, nil},
-	{`\intel\`, "Intel folder (common drop dir)", SevLow, nil},
+	{`:\intel\`, "Intel folder (common drop dir)", SevLow, nil},
+}
+
+var driveRe = regexp.MustCompile(`^(\\\\[?.]\\)?([a-z]:|\\device\\harddiskvolume\d+|%systemdrive%)?$`)
+
+// inWindows tells whether the folder is the one of the system itself: nothing
+// but a drive may stand before it (c:\\users\\x\\windows\\system32 is a trick).
+func inWindows(p, frag string) bool {
+	i := strings.Index(p, frag)
+	return i >= 0 && driveRe.MatchString(p[:i])
 }
 
 // normPath lower-cases a Windows path and uses backslashes (driver keys use "/").
@@ -122,7 +131,7 @@ func containsAny(s string, frags []string) bool {
 var doubleExtRe = regexp.MustCompile(`(?i)\.(pdf|docx?|xlsx?|pptx?|jpe?g|png|txt|zip|rar|mp4|mp3)\.(exe|scr|com|bat|cmd|pif|js|vbs|hta)$`)
 
 func stem(name string) string {
-	n := strings.ToLower(name)
+	n := strings.TrimSuffix(strings.ToLower(name), ".mui") // CMD.EXE.MUI is the language file's name in Windows' own programs
 	return strings.TrimSuffix(n, filepath.Ext(n))
 }
 
@@ -157,9 +166,9 @@ func triage(d *amData, r *Report, iocs map[string]string) {
 				Evidence:    ev, ATTCK: []string{"T1204"}, Remediation: "Isolate the host and investigate execution context (Prefetch, EVTX 4688, MFT)."})
 		}
 		if paths, ok := systemBinaries[name]; ok && p != "" {
-			legit := false
+			legit := inWindows(p, `\windows\winsxs\`) || inWindows(p, `\windows\servicing\`)
 			for _, frag := range paths {
-				if strings.Contains(p, frag) {
+				if inWindows(p, frag) {
 					legit = true
 				}
 			}
@@ -223,7 +232,8 @@ func triage(d *amData, r *Report, iocs map[string]string) {
 				break
 			}
 		}
-		if strings.HasPrefix(p, `\\`) {
+		device := strings.HasPrefix(p, `\\?\`) && !strings.HasPrefix(p, `\\?\unc\`) || strings.HasPrefix(p, `\\.\`)
+		if strings.HasPrefix(p, `\\`) && !device {
 			addFlag(f, "UNC")
 			r.AddFinding(Finding{ID: "AMC-UNC", Severity: SevMedium, Title: "Executed from a network share: " + f.Name, Subject: subject,
 				Evidence: ev, ATTCK: []string{"T1021.002"}})
@@ -244,7 +254,13 @@ func triage(d *amData, r *Report, iocs map[string]string) {
 			addFlag(f, "NOPUB")
 		}
 	}
-	for h, list := range byHash {
+	hashes := make([]string, 0, len(byHash))
+	for h := range byHash {
+		hashes = append(hashes, h)
+	}
+	sort.Strings(hashes)
+	for _, h := range hashes {
+		list := byHash[h]
 		names := map[string]bool{}
 		for _, f := range list {
 			names[strings.ToLower(f.Name)] = true

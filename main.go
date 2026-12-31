@@ -6,11 +6,11 @@
 //
 //	Author  : khaled.s.haddad
 //	Website : owlsec.org
-//	Version : 1.0  — Professional Edition
+//	Version : 2.0.0  — Professional Edition
 //	License : GPL-3.0
 //	Go      : 1.21+  (standard library only)
 //
-//	Changelog v1.0
+//	Changelog v1.0.0
 //	─────────────────────────────────────────────────────────
 //	[NEW]  OWL Professional UI: cyan/magenta palette, ANSI
 //	       Shadow banner, ◈ headers, ┌─ sections, help screen
@@ -76,9 +76,10 @@ func cliUsage() {
 	u.F("--rows N", "Table rows")
 	u.H("Output")
 	u.F("--json", "Print the report as JSON")
-	u.F("--save FILE", "Save as .txt .json .md .csv .sarif")
+	u.F("--save FILE", "Save as .txt .json .md .csv .sarif .html")
 	u.F("--no-color", "Disable ANSI colours")
 	u.F("--version", "Show version")
+	u.F("-h, --help", "Show this help")
 	u.P("")
 	u.P("Exit status: 0 = clean, 3 = HIGH/CRITICAL findings, 1 = error.")
 }
@@ -157,6 +158,12 @@ func cliMain(args []string) int {
 	if file == "" {
 		return cliFail("--file HIVE is required")
 	}
+	if !timeline && (from != "" || to != "" || grep != "") {
+		return cliFail("--from, --to and --grep belong to --timeline")
+	}
+	if ioc != "" && (timeline || search != "" || hashes || apps || drivers || key != "") {
+		return cliFail("--ioc belongs to the full analysis and cannot be combined with another action")
+	}
 	file = cleanPath(file)
 	if key != "" {
 		r, err := runBrowse(file, key)
@@ -177,6 +184,9 @@ func cliMain(args []string) int {
 			r = runHashes(d, file)
 			if !jsonOut && saveFile == "" {
 				fmt.Print(r.Copy)
+				if len(d.h.lost) > 0 {
+					fmt.Fprintf(os.Stderr, "%s: %d damaged entries, the list is not complete\n", appName, len(d.h.lost))
+				}
 				return 0
 			}
 		case apps:
@@ -184,13 +194,17 @@ func cliMain(args []string) int {
 		case drivers:
 			r = runDrivers(d, file)
 		}
-		return cliFinish(r, err, jsonOut, saveFile)
+		return withFindings(r, cliFinish(r, err, jsonOut, saveFile))
 	}
 	if ioc != "" {
 		ioc = cleanPath(ioc)
 	}
 	r, _, err = runParse(file, ioc)
-	code := cliFinish(r, err, jsonOut, saveFile)
+	return withFindings(r, cliFinish(r, err, jsonOut, saveFile))
+}
+
+// withFindings is the exit status: 3 when a finding is HIGH or CRITICAL.
+func withFindings(r *Report, code int) int {
 	if code == 0 && r != nil {
 		for _, f := range r.Findings {
 			if sevRank(f.Severity) >= 4 {

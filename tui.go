@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime/debug"
 	"strconv"
@@ -108,6 +107,8 @@ func moduleHashes(ctx context.Context) {
 		}
 		r := newReport("IOC Match", p)
 		r.Add("IOC hashes", groupDigits(int64(len(iocs))))
+		r.Note(hashNote)
+		lostNote(r, d.h)
 		hits := 0
 		for _, f := range d.Files {
 			if desc, ok := iocs[f.SHA1]; ok && f.SHA1 != "" {
@@ -155,7 +156,7 @@ func moduleExplorer(ctx context.Context) {
 	hintMsg("Works with Amcache.hve, NTUSER.DAT, SYSTEM, SOFTWARE, SAM, SECURITY, UsrClass.dat …")
 	section("Input")
 	p := askFile("Hive path")
-	data, err := os.ReadFile(p)
+	data, err := readHive(p)
 	if !handleErr(err) {
 		return
 	}
